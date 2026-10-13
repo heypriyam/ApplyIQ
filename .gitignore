@@ -1,0 +1,18 @@
+# Secrets — never commit
+.env
+token.json
+client_secret.json
+
+# Personal data (PII)
+Resumes/
+
+# Generated / large data
+jobs_data.json
+ai_cache.json
+tmp*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

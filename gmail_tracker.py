@@ -121,6 +121,44 @@ def classify_email(subject, body):
     return None
 
 
+STATUS_RANK = {"not_applied": 0, "applied": 1, "interviewing": 2}
+
+
+def match_job(subject, sender, body, jobs):
+    """Find the single tracked job an email refers to.
+
+    Returns (job_key, reason). job_key is None when no company matches, or when
+    several jobs of the same company match and the role can't be told apart —
+    we never guess which of (e.g.) 844 Databricks postings an email is about.
+    Company is matched on a whole word so 'cred' doesn't hit 'credentials'.
+    """
+    hay = f"{sender} {subject}".lower()
+    candidates = [
+        key for key, job in jobs.items()
+        if (c := job.get("company", "").lower()) and re.search(rf"\b{re.escape(c)}\b", hay)
+    ]
+    if not candidates:
+        return None, "no_company_match"
+    if len(candidates) == 1:
+        return candidates[0], "single_match"
+    text = f"{subject} {body}".lower()
+    narrowed = [k for k in candidates if (t := jobs[k].get("title", "").lower()) and t in text]
+    return (narrowed[0], "title_match") if len(narrowed) == 1 else (None, "ambiguous")
+
+
+def allow_transition(current, new):
+    """Only record a forward move, or a rejection. Never resurrect a rejected
+    job or move backwards — a late 'application received' must not undo an
+    interview or a rejection already recorded."""
+    if new == current:
+        return False
+    if new == "rejected":
+        return True
+    if current == "rejected":
+        return False
+    return STATUS_RANK.get(new, 0) > STATUS_RANK.get(current, 0)
+
+
 def load_jobs():
     if not os.path.exists(DATA_FILE):
         return {}
@@ -150,8 +188,6 @@ def sync_gmail_status(days_back=30, verbose=True):
         return 0
 
     service = get_gmail_service()
-
-    companies = {j["company"].lower(): key for key, j in jobs.items()}
     query = f"newer_than:{days_back}d"
     results = service.users().messages().list(userId="me", q=query, maxResults=200).execute()
     messages = results.get("messages", [])
@@ -159,25 +195,21 @@ def sync_gmail_status(days_back=30, verbose=True):
     updates = 0
     for m in messages:
         subject, sender, body = get_message_text(service, m["id"])
-        matched_company = None
-        for company_name, job_key in companies.items():
-            # crude but effective: company name appears in subject or sender domain
-            if company_name in sender.lower() or company_name in subject.lower():
-                matched_company = job_key
-                break
-        if not matched_company:
+        key, reason = match_job(subject, sender, body, jobs)
+        if not key:
             continue
-
         status = classify_email(subject, body)
-        if status:
-            current = jobs[matched_company].get("status")
-            if current != status:
-                jobs[matched_company]["status"] = status
-                jobs[matched_company]["status_updated_at"] = datetime.datetime.now().isoformat()
-                jobs[matched_company]["status_source_subject"] = subject
-                updates += 1
-                if verbose:
-                    print(f"Updated {matched_company} -> {status} (from: '{subject}')")
+        if not status:
+            continue
+        current = jobs[key].get("status", "not_applied")
+        if not allow_transition(current, status):
+            continue
+        jobs[key]["status"] = status
+        jobs[key]["status_updated_at"] = datetime.datetime.now().isoformat()
+        jobs[key]["status_source_subject"] = subject
+        updates += 1
+        if verbose:
+            print(f"Updated {key}: {current} -> {status} (from: '{subject}')")
 
     data["jobs"] = jobs
     save_jobs(data)

@@ -408,6 +408,14 @@ Respond with ONLY valid JSON in this exact structure, no markdown fences:
             return None
 
 
+def _parse_category(text):
+    """Pull the email category out of the model's reply. Tolerates quotes,
+    punctuation, and JSON wrapping (the response_mime_type is JSON, so a bare
+    word comes back as `"applied"`). Returns None for 'none'/no match."""
+    raw = (text or "").strip().lower()
+    return next((c for c in ("applied", "interviewing", "rejected") if c in raw), None)
+
+
 def ai_classify_email(subject, body):
     """
     Classifies an email as 'applied', 'interviewing', 'rejected', or None
@@ -435,10 +443,7 @@ Respond with ONLY one word: applied, interviewing, rejected, or none."""
 
     try:
         response, _ = _generate_with_fallback(prompt)
-        result = response.text.strip().lower()
-        if result not in ("applied", "interviewing", "rejected", "none"):
-            result = "none"
-        final = None if result == "none" else result
+        final = _parse_category(response.text)
         _cache_set(cache_key, final)
         return final
     except Exception as e:

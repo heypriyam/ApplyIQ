@@ -33,8 +33,9 @@ If this ever becomes a git repo, gitignore these first.
 ## Gotchas
 - `files/` is a stale duplicate of the whole app with its own data files. Ignore it; edit the root copy.
 - `tmp1jt0x02x` is a leftover temp file from an interrupted save.
-- Gmail sync matches email→job by company name only and keeps the *last* job per
-  company, so multi-job companies get the wrong job updated. No dedup, no backward-
-  transition guard, writes status directly. (This is the target of the email-agent work.)
-- `ai_matcher` requests JSON mime-type but the classify prompt asks for a bare word —
-  verify the Gemini path actually returns a usable value before trusting it.
+- Gmail sync: `match_job` matches on a whole-word company name and refuses to guess
+  when several same-company postings match (narrows by job title if it can); else skips.
+  `allow_transition` only records forward moves or a rejection — no backwards/resurrect.
+  Both are pure functions, tested in `test_gmail_sync.py` (`python test_gmail_sync.py`).
+- `ai_matcher._parse_category` tolerates the JSON-wrapped/quoted word the classify
+  prompt gets back (the response_mime_type is JSON), so the Gemini path now works.

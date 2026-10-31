@@ -54,6 +54,38 @@ def test_is_available_openai_needs_key():
     _set_config({})
 
 
+def test_adzuna_skips_without_keys():
+    import os
+    os.environ.pop("ADZUNA_APP_ID", None)
+    os.environ.pop("ADZUNA_APP_KEY", None)
+    assert job_scraper.fetch_adzuna_jobs() == []
+
+
+def test_adzuna_maps_results():
+    import os
+    os.environ["ADZUNA_APP_ID"] = "x"
+    os.environ["ADZUNA_APP_KEY"] = "y"
+    payload = {"results": [{
+        "id": 123, "title": "Solutions Consultant",
+        "company": {"display_name": "Acme"},
+        "location": {"display_name": "Bengaluru, India"},
+        "redirect_url": "http://x", "description": "<p>Great role</p>",
+    }]}
+    orig = job_scraper.get_json_with_retries
+    job_scraper.get_json_with_retries = lambda url, attempts=3: payload
+    try:
+        jobs = job_scraper.fetch_adzuna_jobs()
+        assert any(
+            j["id"] == "adzuna_123" and j["company"] == "Acme" and j["source"] == "adzuna"
+            for j in jobs
+        )
+        assert "Great role" in jobs[0]["content_snippet"]  # HTML stripped
+    finally:
+        job_scraper.get_json_with_retries = orig
+        os.environ.pop("ADZUNA_APP_ID")
+        os.environ.pop("ADZUNA_APP_KEY")
+
+
 def test_cache_save_is_atomic_roundtrip():
     import tempfile, os
     d = tempfile.mkdtemp()

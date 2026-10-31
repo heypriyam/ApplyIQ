@@ -157,6 +157,9 @@ RSS_SOURCES = {
 JOBICY_API = "https://jobicy.com/api/v2/remote-jobs?count=200"
 REMOTE_OK_API = "https://remoteok.com/api"
 REMOTIVE_API = "https://remotive.com/api/remote-jobs"
+# Adzuna India search. Needs a free app_id + app_key from developer.adzuna.com,
+# set as ADZUNA_APP_ID / ADZUNA_APP_KEY. Optional — skipped if unset.
+ADZUNA_API = "https://api.adzuna.com/v1/api/jobs/in/search/1"
 MAX_JOB_DESCRIPTION_CHARS = 20_000
 
 # Location patterns come from config (Settings tab / config.yaml). Compile once
@@ -364,6 +367,39 @@ def fetch_lever(token, company_name):
         return []
 
 
+def fetch_adzuna_jobs():
+    """Fetch India jobs from Adzuna, one query per configured target role so
+    results match the profile. Optional source: returns [] if no API key."""
+    app_id = os.environ.get("ADZUNA_APP_ID")
+    app_key = os.environ.get("ADZUNA_APP_KEY")
+    if not (app_id and app_key):
+        return []
+    role_phrases = [kw for kw in config.cfg()["roles"]["core_keywords"] if " " in kw][:8]
+    jobs = []
+    for what in role_phrases or ["solutions consultant"]:
+        url = (
+            f"{ADZUNA_API}?app_id={app_id}&app_key={app_key}"
+            f"&results_per_page=50&what={requests.utils.quote(what)}"
+        )
+        try:
+            data = get_json_with_retries(url)
+        except Exception as exc:
+            print(f"  [Adzuna/{what}] error: {exc}")
+            continue
+        for job in (data or {}).get("results", []):
+            jobs.append({
+                "id": f"adzuna_{job.get('id')}",
+                "title": job.get("title", ""),
+                "company": (job.get("company") or {}).get("display_name", "Adzuna employer"),
+                "location": (job.get("location") or {}).get("display_name", ""),
+                "link": job.get("redirect_url", ""),
+                "content_snippet": clean_job_text(job.get("description", "")),
+                "source": "adzuna",
+                "fetched_at": datetime.datetime.now().isoformat(),
+            })
+    return jobs
+
+
 def load_existing():
     if os.path.exists(DATA_FILE):
         with open(DATA_FILE, "r") as f:
@@ -438,6 +474,7 @@ def run_scrape(verbose=True):
         ("Jobicy", fetch_jobicy_jobs),
         ("Remote OK", fetch_remote_ok_jobs),
         ("Remotive", fetch_remotive_jobs),
+        ("Adzuna", fetch_adzuna_jobs),
     )
     for source_name, fetch_jobs in public_sources:
         if verbose:

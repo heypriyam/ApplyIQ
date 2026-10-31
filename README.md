@@ -17,7 +17,7 @@ rejected) by hand or automatically from your inbox.
 ## ✨ Features
 
 - **Multi-source scraping** — Greenhouse (100+ boards), Lever, plus Remotive,
-  RemoteOK, Jobicy and RSS feeds, deduplicated into one list.
+  RemoteOK, Jobicy, RSS feeds, and (optionally) Adzuna, deduplicated into one list.
 - **Two-layer scoring** — a fast, transparent keyword/profile score for every
   job, and (optional) a Gemini 0–100 semantic score of each resume against the
   job's real requirements.
@@ -98,6 +98,13 @@ overlap, and powers smarter email classification.
 2. Either paste it into the in-app setup panel, **or** `cp .env.example .env`
    and put it there (persists across restarts).
 3. No key → the app silently stays on keyword matching.
+
+## 🌐 Optional: Adzuna job source (more India roles)
+
+The built-in sources skew remote-first. Adzuna adds India-based listings matched
+to your configured target roles. Free `app_id` + `app_key` from
+<https://developer.adzuna.com/>, added to `.env` as `ADZUNA_APP_ID` /
+`ADZUNA_APP_KEY`. Without them, Adzuna is simply skipped.
 
 ---
 

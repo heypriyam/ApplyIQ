@@ -172,8 +172,8 @@ Per-machine files are gitignored and never committed: `.env`, `token.json`,
 ## Quick start (works with zero API keys)
 
 ```bash
-git clone https://github.com/heypriyam/job-dashboard.git
-cd job-dashboard
+git clone https://github.com/heypriyam/applyiq.git
+cd applyiq
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python -m streamlit run dashboard.py

@@ -15,6 +15,7 @@ The dashboard:
 """
 
 import datetime as dt
+import os
 from concurrent.futures import ThreadPoolExecutor
 import threading
 
@@ -554,8 +555,56 @@ def render_job(row: pd.Series, ai_results: dict, ai_on: bool) -> None:
                 st.rerun()
 
 
+def render_setup() -> None:
+    """Show upload/key controls only for what isn't configured yet. A machine
+    that already has a key (in .env) and resumes sees nothing — it just works."""
+    key_set = ai_matcher.is_available()
+    has_resumes = bool(get_resume_texts())
+    if key_set and has_resumes:
+        return
+
+    with st.expander("⚙️ Finish setup", expanded=True):
+        if not key_set:
+            st.markdown(
+                "**Gemini API key** (optional — enables AI matching). "
+                "Get one free at https://aistudio.google.com/apikey"
+            )
+            entered = st.text_input(
+                "Paste your Gemini API key", type="password", key="gemini_key_input"
+            )
+            if entered:
+                os.environ["GEMINI_API_KEY"] = entered.strip()
+                ai_matcher._client = None  # force a rebuild with the new key
+                st.success(
+                    "Gemini key set for this session. "
+                    "Add it to a .env file to keep it across restarts."
+                )
+                st.rerun()
+
+        if not has_resumes:
+            st.markdown(
+                "**Resumes** — upload PDF/DOCX files to score jobs against yours."
+            )
+            uploads = st.file_uploader(
+                "Upload resume(s)",
+                type=["pdf", "docx"],
+                accept_multiple_files=True,
+                key="resume_uploader",
+            )
+            if uploads:
+                os.makedirs("Resumes", exist_ok=True)
+                for f in uploads:
+                    with open(os.path.join("Resumes", f.name), "wb") as out:
+                        out.write(f.getbuffer())
+                get_resume_texts(force_reload=True)
+                st.success(f"Saved {len(uploads)} resume(s).")
+                st.rerun()
+
+
 def render_jobs() -> None:
     st.title("🎯 Job Match Dashboard")
+
+    render_setup()
 
     jobs = load_jobs()
 

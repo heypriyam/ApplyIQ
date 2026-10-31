@@ -22,8 +22,10 @@ mkdir Resumes && cp /path/to/your_resume.pdf Resumes/
 python -m streamlit run dashboard.py
 ```
 
-That's it. The app scrapes jobs on first run and works with **keyword-only
-matching**. Set a status by hand, or enable the two optional features below.
+That's it. The app scrapes jobs on first run. On a fresh clone it shows a
+**⚙️ Finish setup** panel where you can upload resumes and paste a Gemini key
+right in the browser — or set them up via the files below. Once configured, the
+panel disappears and stays out of your way.
 
 ## Optional: Gemini AI matching
 

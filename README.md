@@ -228,4 +228,10 @@ python test_config.py          # config, AI routing, cache, Adzuna
 
 # License
 
-MIT
+**PolyForm Noncommercial License 1.0.0** — see [LICENSE.md](LICENSE.md).
+
+Free to use, modify, and contribute for any **noncommercial** purpose (personal use,
+study, hobby projects, nonprofits, education, government). **Selling or other
+commercial use is not permitted.** Copyright © 2026 Priyam Chandra; all rights
+reserved beyond this license. For a commercial license, contact
+priyamchandr@gmail.com.

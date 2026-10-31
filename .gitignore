@@ -1,3 +1,8 @@
+# Internal / dev notes — not shipped to users
+WORKLOG.md
+CLAUDE.md
+ARCHITECTURE.md
+
 # Secrets — never commit
 .env
 token.json

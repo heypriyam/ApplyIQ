@@ -28,6 +28,7 @@ import datetime
 import threading
 import time
 import re
+import tempfile
 
 import config
 
@@ -262,16 +263,35 @@ def _cache_key(*parts):
 
 def _load_cache():
     with _cache_lock:
-        if os.path.exists(CACHE_FILE):
-            with open(CACHE_FILE, "r") as f:
+        if not os.path.exists(CACHE_FILE):
+            return {}
+        try:
+            with open(CACHE_FILE, "r", encoding="utf-8") as f:
                 return json.load(f)
-        return {}
+        except (json.JSONDecodeError, OSError) as exc:
+            # A crash or an interrupted write can leave the cache half-written.
+            # Never take the app down over a cache: set the bad file aside and
+            # rebuild. (_save_cache now writes atomically so this is rare.)
+            try:
+                os.replace(CACHE_FILE, CACHE_FILE + ".corrupt")
+                print(f"[ai_matcher] {CACHE_FILE} was unreadable ({exc}); "
+                      f"moved to {CACHE_FILE}.corrupt, rebuilding.")
+            except OSError:
+                pass
+            return {}
 
 
 def _save_cache(cache):
     with _cache_lock:
-        with open(CACHE_FILE, "w") as f:
-            json.dump(cache, f, indent=2)
+        directory = os.path.dirname(CACHE_FILE) or "."
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=directory, delete=False, suffix=".tmp"
+        ) as tmp:
+            json.dump(cache, tmp, indent=2)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            tmp_path = tmp.name
+        os.replace(tmp_path, CACHE_FILE)  # atomic: readers never see a partial file
 
 
 def _cache_get(key):

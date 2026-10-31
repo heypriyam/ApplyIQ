@@ -123,7 +123,7 @@ def render_metrics(df: pd.DataFrame) -> None:
                 key=f"category_{status}",
                 on_click=_set_status_filter,
                 args=(status,),
-                use_container_width=True,
+                width="stretch",
             )
 
     st.caption("Click a category to filter the roles below.")
@@ -758,7 +758,7 @@ def render_api_telemetry() -> None:
     if recent:
         st.dataframe(
             pd.DataFrame(recent[::-1]),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
     else:

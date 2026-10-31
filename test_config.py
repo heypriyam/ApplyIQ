@@ -54,6 +54,34 @@ def test_is_available_openai_needs_key():
     _set_config({})
 
 
+def test_cache_save_is_atomic_roundtrip():
+    import tempfile, os
+    d = tempfile.mkdtemp()
+    path = os.path.join(d, "ai_cache.json")
+    old = ai_matcher.CACHE_FILE
+    ai_matcher.CACHE_FILE = path
+    try:
+        ai_matcher._save_cache({"k": {"value": 1}})
+        assert ai_matcher._load_cache() == {"k": {"value": 1}}
+    finally:
+        ai_matcher.CACHE_FILE = old
+
+
+def test_corrupt_cache_recovers():
+    import tempfile, os
+    d = tempfile.mkdtemp()
+    path = os.path.join(d, "ai_cache.json")
+    with open(path, "w") as f:
+        f.write('{"half": {"value": 1}, "trunc')  # truncated mid-write
+    old = ai_matcher.CACHE_FILE
+    ai_matcher.CACHE_FILE = path
+    try:
+        assert ai_matcher._load_cache() == {}          # no crash
+        assert os.path.exists(path + ".corrupt")        # bad file set aside, not lost
+    finally:
+        ai_matcher.CACHE_FILE = old
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:

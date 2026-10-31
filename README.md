@@ -1,70 +1,183 @@
-# Job Match Dashboard
+# 🎯 Job Match Dashboard
 
-Scrapes jobs from company boards and remote-job APIs, scores them against your
-resumes, and tracks your application status — in a local Streamlit dashboard.
-Optionally uses Gemini for smarter matching and reads Gmail (read-only) to update
-status automatically.
+A local Streamlit app that **finds jobs, scores them against your resumes, and
+tracks your applications** — with optional Gemini AI matching and read-only
+Gmail status sync.
 
-> Runs **locally on your own machine**. Your data (jobs, cache, Gmail token, API
-> key) stays on your disk — none of it is in this repo.
+It scrapes ~100 company career boards plus several remote-job APIs, keeps only
+roles you can work from India, scores each against a configurable profile and
+your actual resumes, and lets you track status (applied / interviewing /
+rejected) by hand or automatically from your inbox.
 
-## Quick start (works with zero API keys)
+> **Runs entirely on your own machine.** Your resumes, job data, Gemini key and
+> Gmail token stay on your disk — none of it is committed to this repo.
+
+---
+
+## ✨ Features
+
+- **Multi-source scraping** — Greenhouse (100+ boards), Lever, plus Remotive,
+  RemoteOK, Jobicy and RSS feeds, deduplicated into one list.
+- **Two-layer scoring** — a fast, transparent keyword/profile score for every
+  job, and (optional) a Gemini 0–100 semantic score of each resume against the
+  job's real requirements.
+- **Resume-aware** — reads every PDF/DOCX in `Resumes/`, tells you which resume
+  version fits a job best and which requirements are missing.
+- **Application tracking** — set status manually, or let the read-only Gmail
+  sync move a job forward when it finds a matching email.
+- **Safe Gmail sync** — matches an email to exactly one posting (never guesses
+  among a company's many roles) and only ever moves status *forward* or to
+  *rejected* — a late "application received" can't undo an interview.
+- **Progressive setup** — a fresh clone shows a browser panel to upload resumes
+  and paste an API key; once configured it disappears and the app just works.
+- **Resilient** — works with zero API keys (keyword-only), survives rate limits
+  with multi-model fallback, and caches AI results for 7 days.
+
+---
+
+## 🏗️ Architecture
+
+See **[ARCHITECTURE.md](ARCHITECTURE.md)** for the detailed diagrams (system map
++ the Gmail decision flow). The high-level picture:
+
+```mermaid
+flowchart TD
+    subgraph ext["External sources"]
+        BOARDS["Greenhouse / Lever / RSS / Remotive / RemoteOK / Jobicy"]
+        GMAIL["Gmail API (read-only)"]
+        GEMINI["Gemini API"]
+    end
+
+    BOARDS -->|run_scrape| SCRAPER[job_scraper.py]
+    SCRAPER -->|India-only, atomic write| DATA[(jobs_data.json)]
+
+    subgraph app["Streamlit app (dashboard.py)"]
+        SETUP["render_setup()\nupload resumes / paste key\n(only if not configured)"]
+        JOBS["render_jobs()\nmetrics · filters · pages"]
+    end
+
+    DATA --> JOBS
+    JOBS -->|keyword score| MATCH[matching.py]
+    MATCH -->|resume profiles| RESUME[resume_matcher.py]
+    RESUME -->|read PDF/DOCX| FILES[(Resumes/)]
+    JOBS -->|optional AI score| AI[ai_matcher.py]
+    AI <-->|7-day cache| CACHE[(ai_cache.json)]
+    AI --> GEMINI
+
+    JOBS -->|Sync Gmail| TRACK[gmail_tracker.py]
+    TRACK --> GMAIL
+    TRACK -->|classify_email| AI
+    TRACK -->|match_job + allow_transition| DATA
+```
+
+---
+
+## 🚀 Quick start (works with zero API keys)
 
 ```bash
 git clone https://github.com/heypriyam/job-dashboard.git
 cd job-dashboard
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-
-# add your resumes (PDF or DOCX) so matching has something to score against:
-mkdir Resumes && cp /path/to/your_resume.pdf Resumes/
-
 python -m streamlit run dashboard.py
 ```
 
-That's it. The app scrapes jobs on first run. On a fresh clone it shows a
-**⚙️ Finish setup** panel where you can upload resumes and paste a Gemini key
-right in the browser — or set them up via the files below. Once configured, the
-panel disappears and stays out of your way.
+On first run the app scrapes jobs and opens with keyword-only matching. A fresh
+clone shows a **⚙️ Finish setup** panel where you can **upload resumes** and
+**paste a Gemini key** right in the browser. Both are optional — you can also set
+them up with the files below. Once done, the panel disappears.
 
-## Optional: Gemini AI matching
+---
 
-Gives every job a 0–100 semantic match score against each resume instead of
-keyword overlap.
+## 🔑 Optional: Gemini AI matching
 
-1. Get a free key: https://aistudio.google.com/apikey
-2. `cp .env.example .env` and paste your key into it.
-3. Restart the app. (No key → it silently stays on keyword matching.)
+Gives every job a 0–100 semantic score against each resume instead of keyword
+overlap, and powers smarter email classification.
 
-## Optional: Gmail status sync (read-only)
+1. Get a free key: <https://aistudio.google.com/apikey>
+2. Either paste it into the in-app setup panel, **or** `cp .env.example .env`
+   and put it there (persists across restarts).
+3. No key → the app silently stays on keyword matching.
 
-Scans recent mail and moves a job to *applied / interviewing / rejected* when it
-finds a matching message. **Read-only** — it can't send, delete, or change mail.
+---
 
-Each person needs their own Google credentials (a one-time, ~15-min setup):
+## 📧 Optional: Gmail status sync (read-only)
 
-1. https://console.cloud.google.com/apis/credentials → create a project.
+Scans recent mail and advances a job to *applied / interviewing / rejected* when
+it finds a matching message. **Read-only** — it cannot send, delete or modify
+mail. Each person needs their own Google credentials (one-time, ~15 min):
+
+1. <https://console.cloud.google.com/apis/credentials> → create a project.
 2. Enable the **Gmail API** (APIs & Services → Library).
 3. Create credentials → **OAuth client ID** → *Desktop app*.
-4. Download the JSON, rename it `client_secret.json`, put it in this folder.
+4. Download the JSON, rename it `client_secret.json`, place it in this folder.
 5. Add your own email as a **test user** on the OAuth consent screen.
-6. Click **📧 Sync Gmail** in the app — a browser window asks you to log in once.
-   This creates `token.json` locally and reuses it afterwards.
+6. Click **📧 Sync Gmail** — a browser asks you to log in once; this creates
+   `token.json` locally and reuses it afterwards.
 
-(Full steps are also in the docstring of `gmail_tracker.py`.)
+(These steps are also in the docstring of [gmail_tracker.py](gmail_tracker.py).)
 
-## Notes / current limits
+---
 
-- **Tuned to one profile.** The role scoring (`matching.py`), the India-only
-  location filter (`job_scraper.py`), and years-of-experience (`resume_matcher.py`)
-  are hardcoded. A different role or country needs those edited for now.
-- **Single user, local.** State lives in `jobs_data.json` on your machine; run
-  your own copy rather than sharing one instance.
-- `.env`, `token.json`, `client_secret.json`, `ai_cache.json`, `jobs_data.json`
-  and `Resumes/` are gitignored — they never leave your machine.
+## 🧠 How matching works
 
-## Tests
+| Layer | File | What it does |
+|-------|------|--------------|
+| Keyword / profile | `matching.py` | Scores title + description against a weighted role profile (TAM, Solutions, etc.) with seniority bonuses/penalties. Fast, transparent, always on. |
+| Resume keywords | `resume_matcher.py` | Builds a frequency keyword profile per resume; flags required-years mismatches. |
+| AI semantic | `ai_matcher.py` | Gemini scores each resume 0–100 against the JD's real must-haves, lists matched/missing requirements. Cached 7 days, keyed on JD **and** resume content. |
+
+The Gmail classifier is deterministic-first: keyword rules, upgraded by Gemini
+when available (`_parse_category` tolerates the quoted/JSON reply the model
+returns).
+
+---
+
+## 📁 Project structure
+
+```
+dashboard.py        Streamlit UI: setup panel, metrics, filters, pagination, AI batching
+job_scraper.py      Fetch jobs from all sources → jobs_data.json (atomic write)
+matching.py         Keyword/profile scoring + dataframe + filters (the live scoring layer)
+resume_matcher.py   Read PDF/DOCX resumes, build keyword profiles, experience-fit flags
+ai_matcher.py       Gemini scoring + email classification, rate-limit fallback, disk cache
+gmail_tracker.py    Read-only Gmail → classify → safe status update (match_job, allow_transition)
+test_gmail_sync.py  Offline tests for the Gmail-sync logic
+```
+
+---
+
+## ✅ Tests
 
 ```bash
-python test_gmail_sync.py
+python test_gmail_sync.py      # 6 offline assert tests, no network/Gmail needed
 ```
+
+---
+
+## ⚙️ Configuration & current limits
+
+- **Tuned to one profile.** The role weights (`matching.py`), the India-only
+  location filter (`job_scraper.py`), and years-of-experience
+  (`resume_matcher.py`) are hardcoded. A different role or country needs those
+  edited — making these config-driven is the top roadmap item.
+- **Single user, local.** State lives in `jobs_data.json` on your machine. Run
+  your own copy; don't host one instance for several people.
+- **Add companies** by finding a board's Greenhouse/Lever token and adding it to
+  the dicts in `job_scraper.py`.
+- **Not committed** (gitignored, per-machine): `.env`, `token.json`,
+  `client_secret.json`, `ai_cache.json`, `jobs_data.json`, `Resumes/`.
+
+---
+
+## 🗺️ Roadmap
+
+- [ ] Move role / location / experience into a `config.yaml` or Settings tab.
+- [ ] Provider-agnostic AI layer (not just Gemini).
+- [ ] Optional hosted demo (no Gmail, no login, nothing stored).
+
+---
+
+## 📄 License
+
+MIT.

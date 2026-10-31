@@ -303,7 +303,8 @@ def render_ai_section(
 ) -> None:
     if not ai_on:
         st.caption(
-            "🤖 Gemini AI matching not configured — using keyword-only matching."
+            "🤖 Gemini AI matching not configured — using keyword-only matching. "
+            "Add GEMINI_API_KEY to a .env file to enable it (see README)."
         )
         return
 

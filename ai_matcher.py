@@ -505,8 +505,9 @@ def ai_classify_email(subject, body):
 
     cache_key = _cache_key("email_classify", subject, body[:200])
     cached = _cache_get(cache_key)
-    if cached:
-        return cached
+    if cached is not None:
+        # "none" is a real cached result (irrelevant email) — don't re-call the LLM.
+        return None if cached == "none" else cached
 
     prompt = f"""Classify this job-application-related email into exactly one category:
 "applied" (confirms an application was received/submitted)
@@ -522,7 +523,7 @@ Respond with ONLY one word: applied, interviewing, rejected, or none."""
     try:
         text, _ = _generate(prompt)
         final = _parse_category(text)
-        _cache_set(cache_key, final)
+        _cache_set(cache_key, final or "none")  # store "none" so misses cache too
         return final
     except Exception as e:
         print(f"AI email classification failed: {e}")

@@ -1,5 +1,5 @@
 """
-Job Match Dashboard — Streamlit
+ApplyIQ — Streamlit dashboard
 
 Run:
     python -m streamlit run dashboard.py
@@ -47,11 +47,6 @@ REFRESH_STATUS = {
     "new_jobs": 0,
     "error": "",
 }
-
-
-def load_jobs() -> list[dict]:
-    """Load the last saved data immediately; refresh happens in a worker."""
-    return list(load_existing().get("jobs", {}).values())
 
 
 def _run_refresh_worker() -> None:
@@ -610,11 +605,13 @@ def render_setup() -> None:
 
 
 def render_jobs() -> None:
-    st.title("🎯 Job Match Dashboard")
+    st.title("🎯 ApplyIQ")
+    st.caption("Intelligent job matching and application tracking.")
 
     render_setup()
 
-    jobs = load_jobs()
+    existing = load_existing()  # read the store once; reused below for last_run
+    jobs = list(existing.get("jobs", {}).values())
 
     if not jobs:
         st.warning("No jobs found yet. The first background refresh has started.")
@@ -657,7 +654,6 @@ def render_jobs() -> None:
         st.toast(f"🔔 {new_count} new job(s) found!", icon="🔔")
         st.success(f"**{new_count} new listing(s)** added.")
 
-    existing = load_existing()
     st.caption(
         f"Last scrape: {existing.get('last_run', 'never')} · "
         f"Next scrape check occurs on the next app rerun."
@@ -850,6 +846,15 @@ def render_settings() -> None:
             st.rerun()
 
 
+def render_footer() -> None:
+    st.divider()
+    st.caption(
+        "ApplyIQ · built by Priyam Chandra — "
+        "[LinkedIn](https://linkedin.com/in/priyam-chandra) · "
+        "[GitHub](https://github.com/heypriyam/ApplyIQ) · questions welcome."
+    )
+
+
 @st.fragment(run_every="10s")
 def render_dashboard() -> None:
     jobs_tab, settings_tab, telemetry_tab = st.tabs(["Jobs", "Settings", "API Telemetry"])
@@ -859,11 +864,12 @@ def render_dashboard() -> None:
         render_settings()
     with telemetry_tab:
         render_api_telemetry()
+    render_footer()
 
 
 def main() -> None:
     st.set_page_config(
-        page_title="Job Match Dashboard",
+        page_title="ApplyIQ",
         page_icon="🎯",
         layout="wide",
     )

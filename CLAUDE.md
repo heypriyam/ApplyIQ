@@ -14,11 +14,17 @@ Python 3.12. Installed: streamlit, pandas, google-genai, google-api-python-clien
 pydantic 2. **pytest is NOT installed.**
 
 ## Layout
-- `dashboard.py` — Streamlit UI, metrics, filters, pagination, AI-match batching.
+- `dashboard.py` — Streamlit UI (Jobs/Settings/Telemetry tabs), setup panel, AI batching.
+- `config.py` — central config (roles/location/experience/AI provider) read from
+  `config.yaml` deep-merged over `DEFAULT`. `cfg()` is cached; `save()` writes yaml.
+  `config.yaml` is gitignored; `config.example.yaml` is the template.
 - `job_scraper.py` — fetch jobs (Greenhouse, Lever, RSS, Remotive/RemoteOK/Jobicy) → `jobs_data.json`.
+  Location filter is config-driven via `_location_regex()`.
 - `resume_matcher.py` + `matching.py` — keyword scoring of jobs against `Resumes/*.pdf|docx`.
-- `ai_matcher.py` — optional Gemini scoring + email classification; multi-model
-  rate-limit fallback; caches to `ai_cache.json`. Falls back to keywords if no key.
+  Role weights + experience come from `config.cfg()`.
+- `ai_matcher.py` — provider-agnostic: `_generate()` dispatches to native Gemini
+  (`_generate_with_fallback`) or an OpenAI-compatible endpoint (`_generate_openai`),
+  chosen by `config.ai.provider`. Caches to `ai_cache.json`. Falls back to keywords if no key.
 - `gmail_tracker.py` — read-only Gmail → classify email → write `status` into `jobs_data.json`.
 
 ## Data

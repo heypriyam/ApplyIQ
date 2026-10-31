@@ -25,6 +25,7 @@ import streamlit as st
 from job_scraper import load_existing, mark_applied, run_scrape
 from resume_matcher import get_resume_texts
 import ai_matcher
+import config
 from matching import add_resume_scores, apply_filters, build_base_dataframe
 
 
@@ -565,18 +566,25 @@ def render_setup() -> None:
 
     with st.expander("⚙️ Finish setup", expanded=True):
         if not key_set:
+            provider = config.cfg()["ai"]["provider"]
+            env = "OPENAI_API_KEY" if provider == "openai" else "GEMINI_API_KEY"
+            where = (
+                "https://platform.openai.com/api-keys" if provider == "openai"
+                else "https://aistudio.google.com/apikey"
+            )
             st.markdown(
-                "**Gemini API key** (optional — enables AI matching). "
-                "Get one free at https://aistudio.google.com/apikey"
+                f"**{provider.title()} API key** (optional — enables AI matching). "
+                f"Get one at {where}"
             )
             entered = st.text_input(
-                "Paste your Gemini API key", type="password", key="gemini_key_input"
+                f"Paste your {env}", type="password", key="ai_key_input"
             )
             if entered:
-                os.environ["GEMINI_API_KEY"] = entered.strip()
+                os.environ[env] = entered.strip()
                 ai_matcher._client = None  # force a rebuild with the new key
+                ai_matcher._openai_client = None
                 st.success(
-                    "Gemini key set for this session. "
+                    f"{env} set for this session. "
                     "Add it to a .env file to keep it across restarts."
                 )
                 st.rerun()
@@ -757,11 +765,98 @@ def render_api_telemetry() -> None:
         st.info("No outbound Gemini requests have been made in this session.")
 
 
+def _dict_to_lines(d: dict) -> str:
+    return "\n".join(f"{k}: {v}" for k, v in d.items())
+
+
+def _lines_to_dict(text: str) -> dict:
+    """Parse 'keyword: weight' lines into {keyword: int}. Bad lines are skipped."""
+    out = {}
+    for line in text.splitlines():
+        if ":" not in line:
+            continue
+        key, _, value = line.rpartition(":")
+        key = key.strip()
+        try:
+            out[key] = int(value.strip())
+        except ValueError:
+            continue
+    return out
+
+
+def render_settings() -> None:
+    st.subheader("Settings")
+    st.caption("Edits are saved to config.yaml on this machine and take effect immediately.")
+    c = config.cfg(reload=True)
+
+    with st.form("settings_form"):
+        years = st.number_input(
+            "Your years of experience", min_value=0, max_value=40,
+            value=int(c["experience"]["years"]),
+        )
+        locations = st.text_area(
+            "Location filter — one pattern per line (regex allowed)",
+            "\n".join(c["location"]["patterns"]), height=140,
+        )
+        provider = st.selectbox(
+            "AI provider", ["gemini", "openai"],
+            index=0 if c["ai"]["provider"] == "gemini" else 1,
+        )
+        gemini_models = st.text_area(
+            "Gemini models — ordered fallback, one per line",
+            "\n".join(c["ai"]["gemini"]["models"]), height=120,
+        )
+        openai_base = st.text_input(
+            "OpenAI-compatible base URL", c["ai"]["openai"]["base_url"]
+        )
+        openai_model = st.text_input(
+            "OpenAI-compatible model", c["ai"]["openai"]["model"]
+        )
+        st.markdown("**Role keywords** — `keyword: weight` per line")
+        core = st.text_area("Core role keywords", _dict_to_lines(c["roles"]["core_keywords"]), height=240)
+        penalty = st.text_area("Seniority penalties", _dict_to_lines(c["roles"]["seniority_penalty_keywords"]))
+        bonus = st.text_area("Seniority bonuses", _dict_to_lines(c["roles"]["seniority_bonus_keywords"]))
+        submitted = st.form_submit_button("💾 Save settings")
+
+    if submitted:
+        config.save({
+            "location": {"patterns": [l.strip() for l in locations.splitlines() if l.strip()]},
+            "experience": {"years": int(years)},
+            "roles": {
+                "core_keywords": _lines_to_dict(core),
+                "seniority_penalty_keywords": _lines_to_dict(penalty),
+                "seniority_bonus_keywords": _lines_to_dict(bonus),
+            },
+            "ai": {
+                "provider": provider,
+                "gemini": {"models": [m.strip() for m in gemini_models.splitlines() if m.strip()]},
+                "openai": {"base_url": openai_base.strip(), "model": openai_model.strip()},
+            },
+        })
+        ai_matcher._client = None
+        ai_matcher._openai_client = None
+        st.cache_data.clear()  # scores depend on role weights + location
+        st.success("Saved. Scores will recompute on the next view.")
+        st.rerun()
+
+    # Offer the key for the active provider if it isn't set.
+    if not ai_matcher.is_available():
+        env = "OPENAI_API_KEY" if c["ai"]["provider"] == "openai" else "GEMINI_API_KEY"
+        key = st.text_input(f"Set {env} for this session", type="password", key="settings_key")
+        if key:
+            os.environ[env] = key.strip()
+            ai_matcher._client = None
+            ai_matcher._openai_client = None
+            st.rerun()
+
+
 @st.fragment(run_every="10s")
 def render_dashboard() -> None:
-    jobs_tab, telemetry_tab = st.tabs(["Jobs", "API Telemetry"])
+    jobs_tab, settings_tab, telemetry_tab = st.tabs(["Jobs", "Settings", "API Telemetry"])
     with jobs_tab:
         render_jobs()
+    with settings_tab:
+        render_settings()
     with telemetry_tab:
         render_api_telemetry()
 

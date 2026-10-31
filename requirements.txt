@@ -1,6 +1,7 @@
 streamlit
 pandas
 requests
+pyyaml
 pypdf
 python-docx
 python-dotenv
@@ -8,3 +9,5 @@ google-genai
 google-api-python-client
 google-auth-oauthlib
 google-auth-httplib2
+# Optional — only needed if you set ai.provider: openai in config.yaml
+openai

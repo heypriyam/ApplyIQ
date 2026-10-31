@@ -1,0 +1,78 @@
+location:
+  patterns:
+  - india
+  - bengaluru
+  - bangalore
+  - mumbai
+  - pune
+  - hyderabad
+  - gurugram
+  - gurgaon
+  - new delhi
+  - delhi
+  - noida
+  - chennai
+  - kolkata
+  - ahmedabad
+  - kochi
+  - cochin
+  - coimbatore
+  - jaipur
+  - indore
+  - remote[ ,/-]+india
+experience:
+  years: 5
+roles:
+  core_keywords:
+    technical account manager: 10
+    tam: 8
+    solutions consultant: 10
+    solution consultant: 10
+    solutions engineer: 9
+    solution engineer: 9
+    solutions architect: 10
+    solution architect: 10
+    technical architect: 8
+    integration engineer: 10
+    integration consultant: 9
+    pre-sales: 8
+    presales: 8
+    forward deployed engineer: 9
+    fde: 7
+    applied ai engineer: 10
+    implementation: 7
+    post-sales: 8
+    post sales: 8
+    customer success: 6
+    value engineer: 9
+    value engineering: 9
+    payments: 9
+    fintech: 8
+    upi: 10
+    autopay: 10
+    recurring payments: 8
+    ai consultant: 7
+    applied ai: 6
+    agentic: 6
+  seniority_penalty_keywords:
+    director: -15
+    vp: -15
+    vice president: -15
+    head of: -12
+    principal: -8
+    staff: -5
+  seniority_bonus_keywords:
+    senior: 3
+    associate: 2
+ai:
+  provider: gemini
+  gemini:
+    models:
+    - gemini-3.5-flash-lite
+    - gemini-3.1-flash-lite
+    - gemini-2.5-flash-lite
+    - gemini-2.5-flash
+    - gemini-3-flash
+  openai:
+    base_url: https://api.openai.com/v1
+    model: gpt-4o-mini

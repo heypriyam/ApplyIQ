@@ -119,6 +119,35 @@ mail. Each person needs their own Google credentials (one-time, ~15 min):
 
 ---
 
+## ⚙️ Configuration (Settings tab or `config.yaml`)
+
+Role weights, the location filter, your years of experience, and the AI provider
+all live in **`config.yaml`** (deep-merged over built-in defaults, so a fresh
+clone works with no file). Edit it two ways:
+
+- **In the app** — the **Settings** tab edits everything in the browser and saves
+  to `config.yaml`; scores recompute immediately.
+- **By hand** — copy `config.example.yaml` to `config.yaml` and edit.
+
+`config.yaml` is gitignored (per-machine); `config.example.yaml` is the template.
+
+### AI provider
+
+`config.yaml → ai.provider` is `gemini` (default) or `openai`:
+
+- **gemini** — native Google GenAI with multi-model fallback. Key: `GEMINI_API_KEY`.
+- **openai** — any **OpenAI-compatible** endpoint via `ai.openai.base_url` +
+  `ai.openai.model`. Works with OpenAI, Groq, OpenRouter, Together, local Ollama,
+  or Gemini's OpenAI-compat URL. Key: `OPENAI_API_KEY`.
+
+```yaml
+ai:
+  provider: openai
+  openai:
+    base_url: https://api.groq.com/openai/v1   # example: Groq
+    model: llama-3.3-70b-versatile
+```
+
 ## 🧠 How matching works
 
 | Layer | File | What it does |
@@ -136,13 +165,16 @@ returns).
 ## 📁 Project structure
 
 ```
-dashboard.py        Streamlit UI: setup panel, metrics, filters, pagination, AI batching
-job_scraper.py      Fetch jobs from all sources → jobs_data.json (atomic write)
-matching.py         Keyword/profile scoring + dataframe + filters (the live scoring layer)
-resume_matcher.py   Read PDF/DOCX resumes, build keyword profiles, experience-fit flags
-ai_matcher.py       Gemini scoring + email classification, rate-limit fallback, disk cache
-gmail_tracker.py    Read-only Gmail → classify → safe status update (match_job, allow_transition)
-test_gmail_sync.py  Offline tests for the Gmail-sync logic
+dashboard.py         Streamlit UI: setup panel, Settings tab, metrics, filters, AI batching
+config.py            Central config (roles/location/experience/AI provider) over config.yaml
+job_scraper.py       Fetch jobs from all sources → jobs_data.json (atomic write)
+matching.py          Keyword/profile scoring + dataframe + filters (the live scoring layer)
+resume_matcher.py    Read PDF/DOCX resumes, build keyword profiles, experience-fit flags
+ai_matcher.py        Provider-agnostic AI (Gemini native + OpenAI-compatible) + email classify
+gmail_tracker.py     Read-only Gmail → classify → safe status update (match_job, allow_transition)
+config.example.yaml  Template for config.yaml
+test_gmail_sync.py   Offline tests for the Gmail-sync logic
+test_config.py       Offline tests for config loading + AI provider routing
 ```
 
 ---
@@ -150,17 +182,17 @@ test_gmail_sync.py  Offline tests for the Gmail-sync logic
 ## ✅ Tests
 
 ```bash
-python test_gmail_sync.py      # 6 offline assert tests, no network/Gmail needed
+python test_gmail_sync.py      # Gmail-sync logic (6 offline assert tests)
+python test_config.py          # config loading + AI provider routing (6 offline tests)
 ```
 
 ---
 
 ## ⚙️ Configuration & current limits
 
-- **Tuned to one profile.** The role weights (`matching.py`), the India-only
-  location filter (`job_scraper.py`), and years-of-experience
-  (`resume_matcher.py`) are hardcoded. A different role or country needs those
-  edited — making these config-driven is the top roadmap item.
+- **Configurable profile.** Role weights, location filter, and years-of-experience
+  are driven by `config.yaml` / the Settings tab — defaults target TAM/Solutions
+  roles in India, change them for any role or country.
 - **Single user, local.** State lives in `jobs_data.json` on your machine. Run
   your own copy; don't host one instance for several people.
 - **Add companies** by finding a board's Greenhouse/Lever token and adding it to
@@ -172,8 +204,8 @@ python test_gmail_sync.py      # 6 offline assert tests, no network/Gmail needed
 
 ## 🗺️ Roadmap
 
-- [ ] Move role / location / experience into a `config.yaml` or Settings tab.
-- [ ] Provider-agnostic AI layer (not just Gemini).
+- [x] Move role / location / experience into a `config.yaml` + Settings tab.
+- [x] Provider-agnostic AI layer (Gemini native + OpenAI-compatible).
 - [ ] Optional hosted demo (no Gmail, no login, nothing stored).
 
 ---

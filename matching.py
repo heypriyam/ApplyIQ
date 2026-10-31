@@ -3,6 +3,7 @@
 import pandas as pd
 import streamlit as st
 
+import config
 from job_scraper import is_india_location
 from resume_matcher import (
     best_matching_resume,
@@ -12,43 +13,17 @@ from resume_matcher import (
     score_against_resume,
 )
 
-TARGET_ROLE_TERMS = (
-    "technical account manager", "senior technical account manager", "tam",
-    "solutions consultant", "solution consultant", "solutions architect",
-    "solution architect", "integration engineer", "integration consultant",
-    "solutions engineer", "solution engineer", "applied ai engineer",
-    "forward deployed engineer", "fde", "customer engineer",
-    "implementation consultant",
-)
 JOB_FIELDS = (
     "id", "company", "title", "location", "content_snippet", "link",
     "status", "source",
 )
-PROFILE = {
-    "core_keywords": {
-        "technical account manager": 10, "tam": 8,
-        "solutions consultant": 10, "solution consultant": 10,
-        "solutions engineer": 9, "solution engineer": 9,
-        "solutions architect": 10, "solution architect": 10,
-        "technical architect": 8, "integration engineer": 10,
-        "integration consultant": 9, "pre-sales": 8, "presales": 8,
-        "forward deployed engineer": 9, "fde": 7,
-        "applied ai engineer": 10, "implementation": 7,
-        "post-sales": 8, "post sales": 8, "customer success": 6,
-        "value engineer": 9, "value engineering": 9, "payments": 9,
-        "fintech": 8, "upi": 10, "autopay": 10,
-        "recurring payments": 8, "ai consultant": 7, "applied ai": 6,
-        "agentic": 6,
-    },
-    "seniority_penalty_keywords": {
-        "director": -15, "vp": -15, "vice president": -15,
-        "head of": -12, "principal": -8, "staff": -5,
-    },
-    "seniority_bonus_keywords": {"senior": 3, "associate": 2},
-}
-PROFILE_SCORE_DENOMINATOR = sum(PROFILE["core_keywords"].values()) + sum(
-    PROFILE["seniority_bonus_keywords"].values()
-)
+
+
+def profile_denominator(roles: dict) -> int:
+    """Highest positive score possible; penalties are excluded on purpose."""
+    return sum(roles["core_keywords"].values()) + sum(
+        roles["seniority_bonus_keywords"].values()
+    )
 
 
 def job_key(job: dict) -> str:
@@ -59,17 +34,13 @@ def job_text(job: dict) -> str:
     return f"{job.get('title', '')} {job.get('content_snippet', '')}".strip()
 
 
-def is_target_role(title: str) -> bool:
-    title = (title or "").lower()
-    return any(term in title for term in TARGET_ROLE_TERMS)
-
-
 def score_job(job: dict) -> tuple[int, list[str], list[str]]:
+    roles = config.cfg()["roles"]
     text = job_text(job).lower()
     matched, breakdown = [], []
     score = 0
     for group in ("core_keywords", "seniority_penalty_keywords", "seniority_bonus_keywords"):
-        for keyword, weight in PROFILE[group].items():
+        for keyword, weight in roles[group].items():
             if keyword in text:
                 score += weight
                 breakdown.append(f"{keyword} ({weight:+})")
@@ -88,6 +59,7 @@ def summarize(job: dict) -> str:
 
 @st.cache_data(show_spinner=False)
 def build_base_dataframe(jobs: tuple) -> pd.DataFrame:
+    denominator = profile_denominator(config.cfg()["roles"])
     rows = []
     for cached_job in jobs:
         job = dict(zip(JOB_FIELDS, cached_job))
@@ -96,7 +68,7 @@ def build_base_dataframe(jobs: tuple) -> pd.DataFrame:
         score, matched, breakdown = score_job(job)
         rows.append({
             "key": job_key(job), "Score": score,
-            "Profile Denominator": PROFILE_SCORE_DENOMINATOR,
+            "Profile Denominator": denominator,
             "Profile Breakdown": ", ".join(breakdown),
             "Title": job.get("title", ""), "Company": job.get("company", ""),
             "Location": job.get("location", ""), "Matched": ", ".join(matched),

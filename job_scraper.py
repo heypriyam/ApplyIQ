@@ -27,6 +27,8 @@ import xml.etree.ElementTree as ET
 import time
 import tempfile
 
+import config
+
 DATA_FILE = "jobs_data.json"
 
 # --- Curated Greenhouse boards (token = slug in the public board URL) ---
@@ -157,20 +159,24 @@ REMOTE_OK_API = "https://remoteok.com/api"
 REMOTIVE_API = "https://remotive.com/api/remote-jobs"
 MAX_JOB_DESCRIPTION_CHARS = 20_000
 
-# Keep the dashboard focused on roles that can be worked from India.  Some ATS
-# boards use a country name while others only provide the city, so both are
-# recognised here.  Add a city if a target employer uses one not listed yet.
-INDIA_LOCATION_PATTERN = re.compile(
-    r"\b(india|bengaluru|bangalore|mumbai|pune|hyderabad|gurugram|gurgaon|"
-    r"new delhi|delhi|noida|chennai|kolkata|ahmedabad|kochi|cochin|"
-    r"coimbatore|jaipur|indore|remote[ ,/-]+india)\b",
-    re.IGNORECASE,
-)
+# Location patterns come from config (Settings tab / config.yaml). Compile once
+# per distinct pattern set so the regex is not rebuilt for every job.
+_location_regex_cache = {}
+
+
+def _location_regex():
+    patterns = tuple(config.cfg()["location"]["patterns"])
+    regex = _location_regex_cache.get(patterns)
+    if regex is None:
+        regex = re.compile(r"\b(" + "|".join(patterns) + r")\b", re.IGNORECASE)
+        _location_regex_cache[patterns] = regex
+    return regex
 
 
 def is_india_location(location):
-    """Return True only for postings explicitly located in India."""
-    return bool(INDIA_LOCATION_PATTERN.search(location or ""))
+    """Return True only for postings whose location matches the configured
+    patterns (named for the India default, but driven by config)."""
+    return bool(_location_regex().search(location or ""))
 
 
 def clean_job_text(text):

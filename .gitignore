@@ -6,6 +6,9 @@ client_secret.json
 # Personal data (PII)
 Resumes/
 
+# Per-machine config written by the Settings tab (config.example.yaml is the template)
+config.yaml
+
 # Generated / large data
 jobs_data.json
 ai_cache.json

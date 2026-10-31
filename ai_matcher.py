@@ -29,6 +29,8 @@ import threading
 import time
 import re
 
+import config
+
 CACHE_FILE = "ai_cache.json"
 # Keep the high-daily-quota models first.  Override the ordered fallback list
 # with GEMINI_MODELS="model-a,model-b" if your AI Studio account differs.
@@ -58,6 +60,7 @@ except ImportError:
     pass
 
 _client = None
+_openai_client = None
 _cache_lock = threading.RLock()
 _request_lock = threading.Lock()
 _last_request_at = 0.0
@@ -72,14 +75,24 @@ _model_cooldowns = {}  # {model_name: monotonic timestamp}
 
 
 def is_available(verbose=False):
-    """True if an API key is set and the SDK is installed. Pass verbose=True
-    to print exactly which check failed instead of failing silently."""
-    key_set = bool(os.environ.get("GEMINI_API_KEY"))
-    if not MODEL_CANDIDATES:
-        if verbose:
-            print("[ai_matcher] GEMINI_MODELS does not contain a model name.")
-        return False
-    if not key_set:
+    """True if the configured provider has a key and its SDK installed. Pass
+    verbose=True to print exactly which check failed instead of failing silently."""
+    provider = config.cfg()["ai"]["provider"]
+    if provider == "openai":
+        if not os.environ.get("OPENAI_API_KEY"):
+            if verbose:
+                print("[ai_matcher] OPENAI_API_KEY not set — needed for the 'openai' provider.")
+            return False
+        try:
+            import openai  # noqa
+        except ImportError:
+            if verbose:
+                print("[ai_matcher] openai SDK not installed — run: pip install openai")
+            return False
+        return True
+
+    # gemini (default)
+    if not os.environ.get("GEMINI_API_KEY"):
         if verbose:
             print("[ai_matcher] GEMINI_API_KEY not set — check your .env file or environment variable.")
         return False
@@ -92,6 +105,10 @@ def is_available(verbose=False):
     if verbose:
         print("[ai_matcher] Key set and SDK installed — should be available.")
     return True
+
+
+def _gemini_models():
+    return config.cfg()["ai"]["gemini"]["models"] or list(MODEL_CANDIDATES)
 
 
 def _get_client():
@@ -140,7 +157,7 @@ def _available_models():
     now = time.monotonic()
     with _model_lock:
         ready = [
-            model for model in MODEL_CANDIDATES
+            model for model in _gemini_models()
             if _model_cooldowns.get(model, 0) <= now
         ]
     return ready
@@ -195,6 +212,47 @@ def _generate_with_fallback(prompt):
             )
 
     raise AllModelsRateLimited(_soonest_model_retry())
+
+
+def _record_call(model):
+    with _request_lock:
+        _request_stats["count"] += 1
+        _request_stats["last_call_at"] = datetime.datetime.now().isoformat()
+        _request_stats["last_model"] = model
+        _request_stats["recent_calls"].append(
+            {"timestamp": _request_stats["last_call_at"], "model": model}
+        )
+        _request_stats["recent_calls"] = _request_stats["recent_calls"][-20:]
+
+
+def _generate_openai(prompt):
+    """Generate via any OpenAI-compatible endpoint (OpenAI, Groq, OpenRouter,
+    Together, Ollama, Gemini's compat URL). Returns (text, model)."""
+    global _openai_client
+    conf = config.cfg()["ai"]["openai"]
+    if _openai_client is None:
+        from openai import OpenAI
+        _openai_client = OpenAI(
+            api_key=os.environ.get("OPENAI_API_KEY"),
+            base_url=conf.get("base_url") or None,
+        )
+    model = conf.get("model", "gpt-4o-mini")
+    _wait_for_request_slot()
+    _record_call(model)
+    response = _openai_client.chat.completions.create(
+        model=model,
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0,
+    )
+    return (response.choices[0].message.content or ""), model
+
+
+def _generate(prompt):
+    """Return (text, model). Dispatches on the configured AI provider."""
+    if config.cfg()["ai"]["provider"] == "openai":
+        return _generate_openai(prompt)
+    response, model = _generate_with_fallback(prompt)
+    return response.text, model
 
 
 def _cache_key(*parts):
@@ -356,8 +414,8 @@ Respond with ONLY valid JSON in this exact structure, no markdown fences:
 
     for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
         try:
-            response, model_used = _generate_with_fallback(prompt)
-            raw = response.text.strip()
+            raw, model_used = _generate(prompt)
+            raw = raw.strip()
             # Strip markdown fences if the model added them anyway
             if raw.startswith("```"):
                 raw = raw.split("```")[1]
@@ -442,8 +500,8 @@ BODY (truncated): {body[:1000]}
 Respond with ONLY one word: applied, interviewing, rejected, or none."""
 
     try:
-        response, _ = _generate_with_fallback(prompt)
-        final = _parse_category(response.text)
+        text, _ = _generate(prompt)
+        final = _parse_category(text)
         _cache_set(cache_key, final)
         return final
     except Exception as e:

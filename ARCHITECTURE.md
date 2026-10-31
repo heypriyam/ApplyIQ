@@ -12,6 +12,7 @@ flowchart TD
         BOARDS["Greenhouse (100+) / Lever / RSS\nRemotive / RemoteOK / Jobicy"]
         GMAIL["Gmail API (read-only)"]
         GEMINI["Gemini API"]
+        OAI["OpenAI-compatible API"]
     end
 
     BOARDS -->|run_scrape, India-only filter| SCRAPER[job_scraper.py]
@@ -20,19 +21,28 @@ flowchart TD
     subgraph app["Streamlit app — dashboard.py"]
         SETUP["render_setup()\nshows only if key/resumes missing"]
         JOBS["render_jobs()\nmetrics · filters · pagination"]
+        SETTINGS["render_settings()\nroles · location · experience · provider"]
         TEL["render_api_telemetry()"]
     end
 
+    CONF["config.py\n(config.yaml over DEFAULT)"]
+    SETTINGS -->|save| CONF
     SETUP -. writes .-> FILES[(Resumes/)]
-    SETUP -. sets .-> ENVKEY["GEMINI_API_KEY (session)"]
+    SETUP -. sets .-> ENVKEY["API key (session)"]
+
+    CONF -->|roles / location| MATCH
+    CONF -->|experience| RESUME
+    CONF -->|patterns| SCRAPER
+    CONF -->|provider / model| AI
 
     DATA -->|load_existing| JOBS
     JOBS -->|build_base_dataframe / score_job| MATCH[matching.py]
     MATCH --> RESUME[resume_matcher.py]
     RESUME -->|pypdf / python-docx| FILES
-    JOBS -->|ai_score_against_resumes| AI[ai_matcher.py]
+    JOBS -->|ai_score_against_resumes| AI["ai_matcher.py\nGemini native | OpenAI-compatible"]
     AI <-->|7-day cache| CACHE[(ai_cache.json)]
-    AI --> GEMINI
+    AI -->|provider=gemini| GEMINI
+    AI -->|provider=openai| OAI["OpenAI-compatible endpoint\n(OpenAI/Groq/OpenRouter/Ollama)"]
     ENVKEY --> AI
 
     JOBS -->|"📧 Sync Gmail"| TRACK[gmail_tracker.py]

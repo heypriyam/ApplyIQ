@@ -17,10 +17,9 @@ import os
 import re
 import glob
 
-RESUME_FOLDER = "Resumes"
+import config
 
-# Set this to your actual total years of experience — used to flag JD mismatches.
-YOUR_YEARS_OF_EXPERIENCE = 5
+RESUME_FOLDER = "Resumes"
 
 # Common resume "noise" words to ignore when building your keyword set
 STOPWORDS = {
@@ -128,12 +127,13 @@ def experience_fit_flag(required_years):
     """Returns a human-readable flag comparing JD requirement to your experience."""
     if required_years is None:
         return "Not specified"
-    if required_years <= YOUR_YEARS_OF_EXPERIENCE:
-        return f"✅ Fits ({required_years}yr req vs your {YOUR_YEARS_OF_EXPERIENCE}yr)"
-    elif required_years <= YOUR_YEARS_OF_EXPERIENCE + 1:
-        return f"⚠️ Slight stretch ({required_years}yr req vs your {YOUR_YEARS_OF_EXPERIENCE}yr)"
+    yours = config.cfg()["experience"]["years"]
+    if required_years <= yours:
+        return f"✅ Fits ({required_years}yr req vs your {yours}yr)"
+    elif required_years <= yours + 1:
+        return f"⚠️ Slight stretch ({required_years}yr req vs your {yours}yr)"
     else:
-        return f"❌ Above your level ({required_years}yr req vs your {YOUR_YEARS_OF_EXPERIENCE}yr)"
+        return f"❌ Above your level ({required_years}yr req vs your {yours}yr)"
 
 
 # Build once at import time so dashboard.py doesn't re-read files on every rerun

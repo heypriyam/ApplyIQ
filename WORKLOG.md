@@ -1,5 +1,17 @@
 # WORKLOG
 
+## Update 2026-10-31 (afternoon): roadmap items 1 & 2 done
+- **config.yaml + Settings tab**: new `config.py` (DEFAULT deep-merged over config.yaml).
+  Role weights, location patterns, experience years, and AI provider now configurable.
+  Wired: resume_matcher (experience), job_scraper (`_location_regex`), matching (roles).
+  Settings tab in dashboard edits + saves + clears st.cache_data. config.yaml gitignored;
+  config.example.yaml committed. Deleted dead `is_target_role`/`TARGET_ROLE_TERMS`.
+- **Provider-agnostic AI**: `ai_matcher._generate()` dispatches gemini (native fallback)
+  or openai (`_generate_openai`, any OpenAI-compatible endpoint). `is_available()` is
+  provider-aware. New dep: `openai` (optional). pyyaml added to requirements.
+- Tests: `test_config.py` (6) + existing `test_gmail_sync.py` (6), all offline/passing.
+  AppTest run confirms app boots with Jobs/Settings/Telemetry tabs, no exception.
+
 ## Goal
 Runbook-style **email triage agent** (`email_agent.py`) that replaces the unsafe
 Gmail sync in `gmail_tracker.py:143` with a validated, auditable, dry-run-by-default

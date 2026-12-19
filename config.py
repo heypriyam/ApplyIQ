@@ -71,10 +71,11 @@ _cfg = None
 
 
 def _merge(base, override):
-    """Deep-merge: nested dicts merge; lists and scalars replace."""
+    """Deep-merge: nested dicts merge; lists, scalars and keyword maps replace
+    (merging a keyword map would bring back keywords the user deleted)."""
     out = copy.deepcopy(base)
     for key, value in (override or {}).items():
-        if isinstance(value, dict) and isinstance(out.get(key), dict):
+        if isinstance(value, dict) and isinstance(out.get(key), dict) and not key.endswith("_keywords"):
             out[key] = _merge(out[key], value)
         else:
             out[key] = copy.deepcopy(value)

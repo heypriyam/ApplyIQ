@@ -114,6 +114,77 @@ def test_corrupt_cache_recovers():
         ai_matcher.CACHE_FILE = old
 
 
+def test_locked_cache_is_not_wiped():
+    import builtins, os, tempfile
+    old, real_open = ai_matcher.CACHE_FILE, builtins.open
+    ai_matcher.CACHE_FILE = os.path.join(tempfile.mkdtemp(), "ai_cache.json")
+
+    def locked(path, *args, **kwargs):
+        if path == ai_matcher.CACHE_FILE:
+            raise PermissionError(13, "locked")
+        return real_open(path, *args, **kwargs)
+
+    try:
+        ai_matcher._save_cache({"old": {"value": 1}})
+        builtins.open = locked
+        ai_matcher._cache_set("new", 2)  # must neither raise nor overwrite
+        builtins.open = real_open
+        assert ai_matcher._load_cache() == {"old": {"value": 1}}
+    finally:
+        builtins.open = real_open
+        ai_matcher.CACHE_FILE = old
+
+
+def test_deleted_keywords_stay_deleted():
+    merged = config._merge(config.DEFAULT, {"roles": {"core_keywords": {"nurse": 10}}})
+    assert merged["roles"]["core_keywords"] == {"nurse": 10}
+    assert merged["roles"]["seniority_bonus_keywords"]  # untouched map keeps defaults
+
+
+def test_keyword_whole_word():
+    from resume_matcher import has_keyword
+    assert not has_keyword("tam", "stamina")
+    assert has_keyword("solutions engineer", "two solutions engineers wanted")
+    assert has_keyword("c++", "knows c++, java")
+
+
+def test_invalid_location_pattern_raises():
+    import re
+    try:
+        job_scraper.compile_location_patterns(["india", "(remote"])
+    except re.error:
+        return
+    assert False, "expected re.error"
+
+
+def test_scrape_prunes_closed_jobs_only():
+    import os, tempfile
+    names = ("DATA_FILE", "GREENHOUSE_COMPANIES", "RSS_SOURCES", "fetch_greenhouse",
+             "fetch_jobicy_jobs", "fetch_remote_ok_jobs", "fetch_remotive_jobs", "fetch_adzuna_jobs")
+    orig = {n: getattr(job_scraper, n) for n in names}
+
+    def job(company, id_, status="not_applied", source="greenhouse"):
+        return {"company": company, "id": id_, "status": status, "source": source, "location": "India"}
+
+    stored = [job("Up", "open"), job("Up", "closed"), job("Up", "closed_applied", "applied"),
+              job("Up", "other", source="remotive"), job("Down", "x")]
+    try:
+        job_scraper.DATA_FILE = os.path.join(tempfile.mkdtemp(), "jobs.json")
+        job_scraper.GREENHOUSE_COMPANIES = {"up": "Up", "down": "Down"}
+        job_scraper.RSS_SOURCES = {}
+        for n in names[4:]:
+            setattr(job_scraper, n, lambda: [])
+        # "down" returns nothing, as a failed fetch does: its jobs must survive
+        job_scraper.fetch_greenhouse = lambda token, name: [job("Up", "open")] if token == "up" else []
+        job_scraper.save({"jobs": {f"{j['company']}_{j['id']}": j for j in stored}, "last_run": None})
+        job_scraper.run_scrape(verbose=False)
+        assert set(job_scraper.load_existing()["jobs"]) == {
+            "Up_open", "Up_closed_applied", "Up_other", "Down_x"}
+    finally:
+        for n, v in orig.items():
+            setattr(job_scraper, n, v)
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:

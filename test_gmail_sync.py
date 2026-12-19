@@ -1,7 +1,12 @@
 """Deterministic tests for the Gmail-sync bug fixes. No network, no Gmail.
 Run: python test_gmail_sync.py   (also works under pytest if installed)
 """
+import os
+import tempfile
+
+import ai_matcher
 import gmail_tracker as g
+import job_scraper
 from ai_matcher import _parse_category
 
 JOBS = {
@@ -52,6 +57,44 @@ def test_classifier_parsing_tolerant():
     assert _parse_category('{"category": "rejected"}') == "rejected"
     assert _parse_category("none") is None
     assert _parse_category("this is a newsletter") is None
+
+
+def test_ai_none_is_not_overridden_by_keywords():
+    orig = ai_matcher.is_available, ai_matcher.ai_classify_email
+    ai_matcher.is_available = lambda: True
+    try:
+        ai_matcher.ai_classify_email = lambda s, b: "none"
+        assert g.classify_email("Newsletter", "Tips for your next interview") is None
+        ai_matcher.ai_classify_email = lambda s, b: None  # call failed -> keywords
+        assert g.classify_email("Invite", "Your interview") == "interviewing"
+    finally:
+        ai_matcher.is_available, ai_matcher.ai_classify_email = orig
+
+
+def test_sync_keeps_changes_saved_while_it_runs():
+    orig = (job_scraper.DATA_FILE, g.get_gmail_service, g.get_message_text, g.classify_email)
+    job_scraper.DATA_FILE = os.path.join(tempfile.mkdtemp(), "jobs.json")
+
+    class Gmail:
+        def users(self): return self
+        def messages(self): return self
+        def list(self, **_): return self
+        def execute(self): return {"messages": [{"id": "1"}]}
+
+    def read_mail(_service, _id):
+        job_scraper.mark_applied("CRED_1")  # user clicks while the sync is reading mail
+        return "Update from Stripe", "careers@stripe.com", ""
+
+    try:
+        job_scraper.save({"jobs": JOBS, "last_run": None})
+        g.get_gmail_service, g.get_message_text = Gmail, read_mail
+        g.classify_email = lambda s, b: "interviewing"
+        assert g.sync_gmail_status(verbose=False) == 1
+        jobs = job_scraper.load_existing()["jobs"]
+        assert jobs["CRED_1"]["status"] == "applied"
+        assert jobs["Stripe_1"]["status"] == "interviewing"
+    finally:
+        (job_scraper.DATA_FILE, g.get_gmail_service, g.get_message_text, g.classify_email) = orig
 
 
 if __name__ == "__main__":

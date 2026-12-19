@@ -26,10 +26,13 @@ import hashlib
 import xml.etree.ElementTree as ET
 import time
 import tempfile
+import threading
 
 import config
 
 DATA_FILE = "jobs_data.json"
+# Hold this across every load-change-save of DATA_FILE so no writer drops another's change.
+STORE_LOCK = threading.RLock()
 
 # --- Curated Greenhouse boards (token = slug in the public board URL) ---
 # Greenhouse has no cross-company search API.  These 100 prominent technology,
@@ -167,11 +170,16 @@ MAX_JOB_DESCRIPTION_CHARS = 20_000
 _location_regex_cache = {}
 
 
+def compile_location_patterns(patterns):
+    """Raises re.error if the patterns don't form a valid regex."""
+    return re.compile(r"\b(" + "|".join(patterns) + r")\b", re.IGNORECASE)
+
+
 def _location_regex():
     patterns = tuple(config.cfg()["location"]["patterns"])
     regex = _location_regex_cache.get(patterns)
     if regex is None:
-        regex = re.compile(r"\b(" + "|".join(patterns) + r")\b", re.IGNORECASE)
+        regex = compile_location_patterns(patterns)
         _location_regex_cache[patterns] = regex
     return regex
 
@@ -402,7 +410,7 @@ def fetch_adzuna_jobs():
 
 def load_existing():
     if os.path.exists(DATA_FILE):
-        with open(DATA_FILE, "r") as f:
+        with STORE_LOCK, open(DATA_FILE, "r") as f:
             data = json.load(f)
         jobs = data.get("jobs", {})
         # Backwards-compat: older script version stored jobs as a list.
@@ -426,7 +434,12 @@ def save(data):
         temp.flush()
         os.fsync(temp.fileno())
         temp_path = temp.name
-    os.replace(temp_path, DATA_FILE)
+    try:
+        with STORE_LOCK:  # Windows can't replace a file another thread is reading
+            os.replace(temp_path, DATA_FILE)
+    except OSError:
+        os.unlink(temp_path)
+        raise
 
 
 def run_scrape(verbose=True):
@@ -436,13 +449,24 @@ def run_scrape(verbose=True):
     existing_jobs = existing.get("jobs", {})  # keyed by f"{company}_{id}"
 
     new_count = 0
+    closed_keys = set()
 
     def ingest(fetch_fn, companies, label):
         nonlocal new_count
         for token, name in companies.items():
             if verbose:
                 print(f"Fetching {name} ({label})...")
-            for j in fetch_fn(token, name):
+            fetched = fetch_fn(token, name)
+            # shortcut: an empty result also means "fetch failed", so a board with no
+            # openings left is never pruned; upgrade when fetchers report errors.
+            if fetched:
+                open_keys = {f"{j['company']}_{j['id']}" for j in fetched}
+                closed_keys.update(
+                    key for key, j in existing_jobs.items()
+                    if j.get("company") == name and j.get("source") == label.lower()
+                    and key not in open_keys
+                )
+            for j in fetched:
                 if not is_india_location(j.get("location", "")):
                     continue
                 key = f"{j['company']}_{j['id']}"
@@ -493,23 +517,29 @@ def run_scrape(verbose=True):
     # A dashboard action (for example, marking a job as applied) can happen
     # while this network-bound scrape is running. Reload before saving so that
     # the refresh never overwrites a status change made in the UI.
-    latest_jobs = load_existing().get("jobs", {})
-    for key, job in existing_jobs.items():
-        latest = latest_jobs.get(key, {})
-        for field in (
-            "status",
-            "applied_at",
-            "status_updated_at",
-            "status_source_subject",
-        ):
-            if field in latest:
-                job[field] = latest[field]
+    with STORE_LOCK:
+        latest_jobs = load_existing().get("jobs", {})
+        for key, job in existing_jobs.items():
+            latest = latest_jobs.get(key, {})
+            for field in (
+                "status",
+                "applied_at",
+                "status_updated_at",
+                "status_source_subject",
+            ):
+                if field in latest:
+                    job[field] = latest[field]
 
-    result = {
-        "jobs": {**latest_jobs, **existing_jobs},
-        "last_run": datetime.datetime.now().isoformat(),
-    }
-    save(result)
+        # Closed postings go, unless you applied: that history is worth keeping.
+        existing_jobs = {
+            key: job for key, job in {**latest_jobs, **existing_jobs}.items()
+            if key not in closed_keys or job.get("status", "not_applied") != "not_applied"
+        }
+        result = {
+            "jobs": existing_jobs,
+            "last_run": datetime.datetime.now().isoformat(),
+        }
+        save(result)
 
     if verbose:
         print(f"\nDone. {len(existing_jobs)} total jobs tracked, {new_count} new this run.")
@@ -519,12 +549,13 @@ def run_scrape(verbose=True):
 
 def mark_applied(job_key):
     """Call this when the user clicks 'Applied' in the dashboard."""
-    existing = load_existing()
-    if job_key in existing.get("jobs", {}):
-        existing["jobs"][job_key]["status"] = "applied"
-        existing["jobs"][job_key]["applied_at"] = datetime.datetime.now().isoformat()
-        save(existing)
-        return True
+    with STORE_LOCK:
+        existing = load_existing()
+        if job_key in existing.get("jobs", {}):
+            existing["jobs"][job_key]["status"] = "applied"
+            existing["jobs"][job_key]["applied_at"] = datetime.datetime.now().isoformat()
+            save(existing)
+            return True
     return False
 
 

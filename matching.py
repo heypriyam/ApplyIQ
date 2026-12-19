@@ -10,6 +10,7 @@ from resume_matcher import (
     experience_fit_flag,
     extract_required_experience,
     get_resume_keywords,
+    has_keyword,
     score_against_resume,
 )
 
@@ -41,7 +42,7 @@ def score_job(job: dict) -> tuple[int, list[str], list[str]]:
     score = 0
     for group in ("core_keywords", "seniority_penalty_keywords", "seniority_bonus_keywords"):
         for keyword, weight in roles[group].items():
-            if keyword in text:
+            if has_keyword(keyword, text):
                 score += weight
                 breakdown.append(f"{keyword} ({weight:+})")
                 if group == "core_keywords":

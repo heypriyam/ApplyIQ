@@ -110,6 +110,13 @@ def extract_required_experience(jd_text):
     return None
 
 
+def has_keyword(keyword, text):
+    """Whole-word match, plural allowed: 'tam' must not hit 'stamina'."""
+    return keyword in text and bool(
+        re.search(rf"(?<!\w){re.escape(keyword)}s?(?!\w)", text)
+    )
+
+
 def score_against_resume(job_text, resume_keywords):
     """Returns (score, matched_keywords) for how well a job's text overlaps
     with your resume's keyword profile."""
@@ -117,7 +124,7 @@ def score_against_resume(job_text, resume_keywords):
     matched = []
     score = 0
     for kw, weight in resume_keywords.items():
-        if kw in job_text_lower:
+        if has_keyword(kw, job_text_lower):
             score += min(weight, 5)  # cap per-keyword contribution
             matched.append(kw)
     return score, matched

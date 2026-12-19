@@ -25,14 +25,13 @@ Requires:
 """
 
 import os
-import json
 import re
 import base64
 import datetime
-import tempfile
+
+from job_scraper import STORE_LOCK, load_existing, save
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
-DATA_FILE = "jobs_data.json"
 TOKEN_FILE = "token.json"
 CREDS_FILE = "client_secret.json"
 
@@ -107,7 +106,7 @@ def classify_email(subject, body):
         if ai_matcher.is_available():
             ai_result = ai_matcher.ai_classify_email(subject, body)
             if ai_result is not None:
-                return ai_result
+                return None if ai_result == "none" else ai_result
     except ImportError:
         pass
 
@@ -159,29 +158,9 @@ def allow_transition(current, new):
     return STATUS_RANK.get(new, 0) > STATUS_RANK.get(current, 0)
 
 
-def load_jobs():
-    if not os.path.exists(DATA_FILE):
-        return {}
-    with open(DATA_FILE, "r") as f:
-        return json.load(f)
-
-
-def save_jobs(data):
-    directory = os.path.dirname(DATA_FILE) or "."
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=directory, delete=False
-    ) as temp:
-        json.dump(data, temp, indent=2)
-        temp.flush()
-        os.fsync(temp.fileno())
-        temp_path = temp.name
-    os.replace(temp_path, DATA_FILE)
-
-
 def sync_gmail_status(days_back=30, verbose=True):
     """Scans recent Gmail for status updates matching tracked companies."""
-    data = load_jobs()
-    jobs = data.get("jobs", {})
+    jobs = load_existing().get("jobs", {})
     if not jobs:
         if verbose:
             print("No tracked jobs yet — run job_scraper.py first.")
@@ -192,27 +171,36 @@ def sync_gmail_status(days_back=30, verbose=True):
     results = service.users().messages().list(userId="me", q=query, maxResults=200).execute()
     messages = results.get("messages", [])
 
-    updates = 0
+    found = []
     for m in messages:
         subject, sender, body = get_message_text(service, m["id"])
         key, reason = match_job(subject, sender, body, jobs)
         if not key:
             continue
         status = classify_email(subject, body)
-        if not status:
-            continue
-        current = jobs[key].get("status", "not_applied")
-        if not allow_transition(current, status):
-            continue
-        jobs[key]["status"] = status
-        jobs[key]["status_updated_at"] = datetime.datetime.now().isoformat()
-        jobs[key]["status_source_subject"] = subject
-        updates += 1
-        if verbose:
-            print(f"Updated {key}: {current} -> {status} (from: '{subject}')")
+        if status:
+            found.append((key, status, subject))
 
-    data["jobs"] = jobs
-    save_jobs(data)
+    # Reading and classifying mail is slow, so apply the results to a fresh copy:
+    # a scrape or a click in the dashboard may have saved in the meantime.
+    updates = 0
+    with STORE_LOCK:
+        data = load_existing()
+        for key, status, subject in found:
+            job = data["jobs"].get(key)
+            if not job:
+                continue
+            current = job.get("status", "not_applied")
+            if not allow_transition(current, status):
+                continue
+            job["status"] = status
+            job["status_updated_at"] = datetime.datetime.now().isoformat()
+            job["status_source_subject"] = subject
+            updates += 1
+            if verbose:
+                print(f"Updated {key}: {current} -> {status} (from: '{subject}')")
+        if updates:
+            save(data)
 
     if verbose:
         print(f"\nGmail sync complete. {updates} status update(s) applied.")

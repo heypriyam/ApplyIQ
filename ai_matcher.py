@@ -46,7 +46,7 @@ MODEL_CANDIDATES = tuple(
 )
 MODEL_NAME = MODEL_CANDIDATES[0] if MODEL_CANDIDATES else ""
 CACHE_MAX_AGE_DAYS = 7
-MATCHING_PROMPT_VERSION = "requirements-v2"
+MATCHING_PROMPT_VERSION = "requirements-v3"
 # Gemini's free-tier limit reported by the API is 15 generate requests/minute.
 # Leave a small buffer so normal queue processing does not trigger 429 errors.
 MAX_REQUESTS_PER_MINUTE = 15
@@ -261,14 +261,19 @@ def _cache_key(*parts):
     return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
-def _load_cache():
+def _load_cache(strict=False):
+    """strict=True raises when the file is locked, so a writer never saves over it."""
     with _cache_lock:
         if not os.path.exists(CACHE_FILE):
             return {}
         try:
             with open(CACHE_FILE, "r", encoding="utf-8") as f:
                 return json.load(f)
-        except (json.JSONDecodeError, OSError) as exc:
+        except OSError:
+            if strict:
+                raise
+            return {}
+        except ValueError as exc:  # bad JSON or bad UTF-8
             # A crash or an interrupted write can leave the cache half-written.
             # Never take the app down over a cache: set the bad file aside and
             # rebuild. (_save_cache now writes atomically so this is rare.)
@@ -291,7 +296,11 @@ def _save_cache(cache):
             tmp.flush()
             os.fsync(tmp.fileno())
             tmp_path = tmp.name
-        os.replace(tmp_path, CACHE_FILE)  # atomic: readers never see a partial file
+        try:
+            os.replace(tmp_path, CACHE_FILE)  # atomic: readers never see a partial file
+        except OSError:
+            os.unlink(tmp_path)
+            raise
 
 
 def _cache_get(key):
@@ -306,9 +315,17 @@ def _cache_get(key):
 
 
 def _cache_set(key, value):
-    cache = _load_cache()
-    cache[key] = {"value": value, "cached_at": datetime.datetime.now().isoformat()}
-    _save_cache(cache)
+    try:
+        with _cache_lock:
+            cache = _load_cache(strict=True)
+            cache[key] = {"value": value, "cached_at": datetime.datetime.now().isoformat()}
+            _save_cache(cache)
+    except OSError as exc:
+        print(f"[ai_matcher] result not cached, {CACHE_FILE} is locked: {exc}")
+
+
+def _target_roles():
+    return ", ".join(config.cfg()["roles"]["core_keywords"])
 
 
 def _resume_match_cache_key(job_key, job_text, resume_texts):
@@ -317,6 +334,7 @@ def _resume_match_cache_key(job_key, job_text, resume_texts):
     return _cache_key(
         "resume_match",
         MATCHING_PROMPT_VERSION,
+        _target_roles(),
         job_key,
         job_text,
         "|".join(resume_names),
@@ -405,10 +423,8 @@ JOB DESCRIPTION:
 CANDIDATE'S RESUMES (multiple variants of the same person):
 {resumes_block}
 
-The candidate is targeting Technical Account Manager (including Senior TAM),
-Solutions Consultant, Solutions Architect, Integration Engineer, Solutions
-Engineer, Applied AI Engineer, and Forward Deployed Engineer roles, especially
-at AI, SaaS, developer-tools, fintech, and technology companies.
+The candidate is targeting jobs described by these role and domain keywords:
+{_target_roles()}
 
 First identify the job's real must-have requirements from the JD. For EACH
 resume, score the evidence against those requirements on a 0-100 scale. Do
@@ -496,9 +512,9 @@ def _parse_category(text):
 
 def ai_classify_email(subject, body):
     """
-    Classifies an email as 'applied', 'interviewing', 'rejected', or None
+    Classifies an email as 'applied', 'interviewing', 'rejected', or 'none'
     using semantic understanding (catches phrasing keyword rules would miss).
-    Returns None if AI isn't available or the call fails.
+    Returns None only if AI isn't available or the call fails.
     """
     if not is_available():
         return None
@@ -506,8 +522,7 @@ def ai_classify_email(subject, body):
     cache_key = _cache_key("email_classify", subject, body[:200])
     cached = _cache_get(cache_key)
     if cached is not None:
-        # "none" is a real cached result (irrelevant email) — don't re-call the LLM.
-        return None if cached == "none" else cached
+        return cached
 
     prompt = f"""Classify this job-application-related email into exactly one category:
 "applied" (confirms an application was received/submitted)
@@ -522,8 +537,8 @@ Respond with ONLY one word: applied, interviewing, rejected, or none."""
 
     try:
         text, _ = _generate(prompt)
-        final = _parse_category(text)
-        _cache_set(cache_key, final or "none")  # store "none" so misses cache too
+        final = _parse_category(text) or "none"
+        _cache_set(cache_key, final)
         return final
     except Exception as e:
         print(f"AI email classification failed: {e}")

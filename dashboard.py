@@ -16,13 +16,16 @@ The dashboard:
 
 import datetime as dt
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 import threading
 
 import pandas as pd
 import streamlit as st
 
-from job_scraper import load_existing, mark_applied, run_scrape
+from job_scraper import (
+    STORE_LOCK, compile_location_patterns, load_existing, mark_applied, run_scrape, save,
+)
 from resume_matcher import get_resume_texts
 import ai_matcher
 import config
@@ -353,17 +356,15 @@ def render_ai_section(
 
 
 def save_status(key: str, status: str) -> None:
-    existing = load_existing()
+    with STORE_LOCK:
+        existing = load_existing()
 
-    if key not in existing.get("jobs", {}):
-        st.error("This job no longer exists in the tracking file.")
-        return
+        if key not in existing.get("jobs", {}):
+            st.error("This job no longer exists in the tracking file.")
+            return
 
-    existing["jobs"][key]["status"] = status
-
-    from job_scraper import save
-
-    save(existing)
+        existing["jobs"][key]["status"] = status
+        save(existing)
 
 
 def paginate(df: pd.DataFrame) -> tuple[pd.DataFrame, int, int]:
@@ -815,8 +816,14 @@ def render_settings() -> None:
         submitted = st.form_submit_button("💾 Save settings")
 
     if submitted:
+        patterns = [l.strip() for l in locations.splitlines() if l.strip()]
+        try:
+            compile_location_patterns(patterns)
+        except re.error as exc:
+            st.error(f"Not saved: the location filter has an invalid pattern ({exc}).")
+            return
         config.save({
-            "location": {"patterns": [l.strip() for l in locations.splitlines() if l.strip()]},
+            "location": {"patterns": patterns},
             "experience": {"years": int(years)},
             "roles": {
                 "core_keywords": _lines_to_dict(core),

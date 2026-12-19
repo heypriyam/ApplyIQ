@@ -5,8 +5,10 @@ company career boards and remote-job APIs, scores each against your resumes usin
 either keyword matching or an LLM, and tracks your applications — optionally
 updating their status straight from your Gmail inbox.
 
-It runs entirely on your own machine as a Streamlit app. Your resumes, job data,
-API keys and Gmail token stay on your disk — none of it is committed to the repo.
+It runs on your own machine as a Streamlit app. Your resumes, job data, API keys
+and Gmail token are stored on your disk and never committed to the repo. If you turn
+on AI matching, resume text, job descriptions and email excerpts are sent to the AI
+provider you choose.
 
 ---
 
@@ -15,7 +17,7 @@ API keys and Gmail token stay on your disk — none of it is committed to the re
 ```mermaid
 flowchart TD
     subgraph ext["External sources"]
-        BOARDS["Greenhouse / Lever / RSS\nRemotive / RemoteOK / Jobicy / Adzuna"]
+        BOARDS["Greenhouse / RSS\nRemotive / RemoteOK / Jobicy / Adzuna"]
         GMAIL["Gmail API (read-only)"]
         GEMINI["Gemini API"]
         OAI["OpenAI-compatible API"]
@@ -61,8 +63,8 @@ flowchart TD
 
 ## Ingestion Layer
 
-* Multi-source scraping: Greenhouse (100+ boards), Lever, Remotive, RemoteOK,
-  Jobicy, RSS feeds, and optional Adzuna
+* Multi-source scraping: Greenhouse (100+ boards tried, inactive ones skipped),
+  Remotive, RemoteOK, Jobicy, RSS feeds, and optional Adzuna
 * Location filter and per-source deduplication into a single store
 * Atomic writes (temp file + `os.replace`) that re-merge UI status changes, so a
   background refresh never clobbers an application status
@@ -114,14 +116,14 @@ flowchart TD
 
 # Key Features
 
-* Aggregates 7 job sources into one deduplicated, filterable list
+* Aggregates Greenhouse boards, remote-job APIs and RSS feeds into one deduplicated, filterable list
 * Two-layer scoring: fast keyword/profile + optional LLM semantic match (0–100)
 * Resume-aware — tells you which resume version fits best and what's missing
 * Safe, read-only Gmail status sync with one-job matching and forward-only transitions
 * Provider-agnostic AI: Gemini or any OpenAI-compatible endpoint
 * Config-driven profile (roles, location, experience) via a Settings tab
 * Works with zero API keys (keyword-only) and degrades gracefully
-* Runs locally; no data leaves your machine
+* Runs locally; resume and email text leaves your machine only if you enable AI matching
 
 ---
 
@@ -130,7 +132,7 @@ flowchart TD
 | Layer          | Technologies                                                        |
 | -------------- | ------------------------------------------------------------------- |
 | UI             | Streamlit, pandas                                                   |
-| Ingestion      | requests; Greenhouse, Lever, Remotive, RemoteOK, Jobicy, RSS, Adzuna |
+| Ingestion      | requests; Greenhouse, Remotive, RemoteOK, Jobicy, RSS, Adzuna |
 | Matching       | Keyword profiles, pypdf, python-docx                                |
 | AI             | Gemini (google-genai) or any OpenAI-compatible endpoint (openai)    |
 | Email          | Gmail API (read-only), google-auth                                  |
